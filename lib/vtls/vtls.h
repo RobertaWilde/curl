@@ -25,6 +25,8 @@
  ***************************************************************************/
 #include "curl_setup.h"
 
+#include "vtls/pin_fail.h"
+
 struct connectdata;
 struct ssl_easy_config;
 struct ssl_filter_config;
@@ -159,6 +161,14 @@ CURLcode Curl_ssl_random(struct Curl_easy *data,
 CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
                               const char *pinnedpubkey,
                               const unsigned char *pubkey, size_t pubkeylen);
+
+/* Check pinned public key and apply the fail-closed policy component. */
+CURLcode Curl_pin_peer_pubkey_ex(struct Curl_easy *data,
+                                 const char *pinnedpubkey,
+                                 const unsigned char *pubkey, size_t pubkeylen,
+                                 const struct Curl_pin_policy *policy,
+                                 curl_off_t now_ms,
+                                 struct Curl_pin_decision *decision);
 
 bool Curl_ssl_cert_status_request(void);
 

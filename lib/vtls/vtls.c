@@ -47,6 +47,7 @@
 #include "vtls/vtls_int.h"
 #include "vtls/vtls_scache.h"
 #include "vtls/keylog.h"
+#include "vtls/pin_fail.h"
 
 #include "vtls/openssl.h"        /* OpenSSL versions */
 #include "vtls/gtls.h"           /* GnuTLS versions */
@@ -423,17 +424,26 @@ static CURLcode pubkey_pem_to_der(const char *pem,
  * Generic pinned public key check.
  */
 
-CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
-                              const char *pinnedpubkey,
-                              const unsigned char *pubkey, size_t pubkeylen)
+static CURLcode pin_peer_pubkey_raw(struct Curl_easy *data,
+                                    const char *pinnedpubkey,
+                                    const unsigned char *pubkey,
+                                    size_t pubkeylen,
+                                    bool *unavailable)
 {
   CURLcode result = CURLE_SSL_PINNEDPUBKEYNOTMATCH;
+  bool compared = FALSE;
+
+  if(unavailable)
+    *unavailable = FALSE;
 
   /* if a path was not specified, do not pin */
   if(!pinnedpubkey)
     return CURLE_OK;
-  if(!pubkey || !pubkeylen)
+  if(!pubkey || !pubkeylen) {
+    if(unavailable)
+      *unavailable = TRUE;
     return result;
+  }
 
   /* only do this if pinnedpubkey starts with "sha256//", length 8 */
   if(!strncmp(pinnedpubkey, "sha256//", 8)) {
@@ -458,6 +468,7 @@ CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
 
     infof(data, " public key hash: sha256//%s", cert_hash);
 
+    compared = TRUE;
     pinned_hash = pinnedpubkey;
     while(pinned_hash &&
           !strncmp(pinned_hash, "sha256//", CURL_CSTRLEN("sha256//"))) {
@@ -489,8 +500,11 @@ CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
     unsigned char *pem_ptr = NULL;
     size_t left;
     FILE *fp = curlx_fopen(pinnedpubkey, "rb");
-    if(!fp)
+    if(!fp) {
+      if(unavailable)
+        *unavailable = TRUE;
       return result;
+    }
 
     curlx_dyn_init(&buf, MAX_PINNED_PUBKEY_SIZE);
 
@@ -527,6 +541,7 @@ CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
 
     /* If the sizes are the same, it cannot be base64 encoded, must be der */
     if(pubkeylen == size) {
+      compared = TRUE;
       if(!memcmp(pubkey, curlx_dyn_ptr(&buf), pubkeylen))
         result = CURLE_OK;
       goto end;
@@ -541,6 +556,7 @@ CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
     if(pem_read)
       goto end;
 
+    compared = TRUE;
     /*
      * if the size of our certificate does not match the size of
      * the decoded file, they cannot be the same, otherwise compare
@@ -553,7 +569,98 @@ end:
     curlx_fclose(fp);
   }
 
+  if(unavailable && result == CURLE_SSL_PINNEDPUBKEYNOTMATCH && !compared)
+    *unavailable = TRUE;
   return result;
+}
+
+static CURL_INLINE Curl_pin_verify_result
+pin_result_from_code(CURLcode result)
+{
+  switch(result) {
+  case CURLE_OK:
+    return CURL_PIN_VERIFY_OK;
+  case CURLE_OPERATION_TIMEDOUT:
+    return CURL_PIN_VERIFY_TIMEOUT;
+  case CURLE_SSL_PINNEDPUBKEYNOTMATCH:
+    return CURL_PIN_VERIFY_MISMATCH;
+  default:
+    return CURL_PIN_VERIFY_UNAVAILABLE;
+  }
+}
+
+static CURLcode pin_peer_decide(struct Curl_easy *data,
+                                const char *pinnedpubkey,
+                                const unsigned char *pubkey, size_t pubkeylen,
+                                const struct Curl_pin_policy *policy,
+                                curl_off_t now_ms,
+                                struct Curl_pin_decision *decision)
+{
+  struct Curl_pin_decision local;
+  CURLcode result;
+  bool unavailable;
+
+  if(!pinnedpubkey) {
+    local.action = CURL_PIN_ALLOW;
+    local.reason = CURL_PIN_REJECT_NONE;
+    local.result = CURLE_OK;
+    if(decision)
+      *decision = local;
+    return CURLE_OK;
+  }
+
+  result = pin_peer_pubkey_raw(data, pinnedpubkey, pubkey, pubkeylen,
+                               &unavailable);
+  /*
+   * The opaque legacy entrypoint only needs the verdict. Keep its successful
+   * path free of observability writes; failures still update the counters.
+   */
+  if(!policy && !decision) {
+    if(!result)
+      return CURLE_OK;
+    if(result == CURLE_OPERATION_TIMEDOUT)
+      Curl_pin_fail_note_reject(CURL_PIN_REJECT_TIMEOUT);
+    else if(result == CURLE_SSL_PINNEDPUBKEYNOTMATCH && !unavailable)
+      Curl_pin_fail_note_reject(CURL_PIN_REJECT_MISMATCH);
+    else
+      Curl_pin_fail_note_reject(CURL_PIN_REJECT_UNAVAILABLE);
+    return result;
+  }
+
+  Curl_pin_fail_handle(unavailable ? CURL_PIN_VERIFY_UNAVAILABLE :
+                       pin_result_from_code(result), policy, now_ms, &local);
+
+  /*
+   * Do not hide a backend failure such as OOM behind the generic pinning
+   * error. The action remains reject either way.
+   */
+  if(local.action == CURL_PIN_REJECT &&
+     local.reason == CURL_PIN_REJECT_UNAVAILABLE && result)
+    local.result = result;
+
+  if(decision)
+    *decision = local;
+  return local.result;
+}
+
+/* @unittest 3231 */
+CURLcode Curl_pin_peer_pubkey_ex(struct Curl_easy *data,
+                                 const char *pinnedpubkey,
+                                 const unsigned char *pubkey, size_t pubkeylen,
+                                 const struct Curl_pin_policy *policy,
+                                 curl_off_t now_ms,
+                                 struct Curl_pin_decision *decision)
+{
+  return pin_peer_decide(data, pinnedpubkey, pubkey, pubkeylen, policy,
+                         now_ms, decision);
+}
+
+/* @unittest 3231 */
+CURLcode Curl_pin_peer_pubkey(struct Curl_easy *data,
+                              const char *pinnedpubkey,
+                              const unsigned char *pubkey, size_t pubkeylen)
+{
+  return pin_peer_decide(data, pinnedpubkey, pubkey, pubkeylen, NULL, 0, NULL);
 }
 
 /*
