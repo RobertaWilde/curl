@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid80402",
+  "B": "/home/dev/feedback/uid80402",
+  "sha": "67fb9eb53774115d9aad6a43bd17ef0ab47bfe97",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "curl",
+    "repo": "curl",
+    "sha": "67fb9eb53774115d9aad6a43bd17ef0ab47bfe97"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "curl",
+    "cloneUrl": "https://github.com/RobertaWilde/curl.git"
+  },
+  "at": "2026-12-11T01:06:39.551Z"
+}

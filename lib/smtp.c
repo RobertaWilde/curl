@@ -1007,14 +1007,14 @@ static CURLcode smtp_perform_mail(struct Curl_easy *data,
 
 #ifndef CURL_DISABLE_MIME
   /* Prepare the mime data if some. */
-  if(IS_MIME_POST(data)) {
+  if(IS_MIME_POST_REQ(data)) {
     curl_mimepart *postp = data->set.a.mimepostp;
 
     /* Use the whole structure as data. */
     postp->flags &= ~(unsigned int)MIME_BODY_ONLY;
 
     /* Add external headers and mime version. */
-    result = Curl_mime_frzn_headers(postp, data->set.a.headers);
+    result = Curl_mime_mail_headers(data, postp);
     if(!result)
       result = Curl_mime_prepare_headers(data, postp, NULL,
                                          NULL, MIMESTRATEGY_MAIL);
@@ -1745,7 +1745,7 @@ static CURLcode smtp_done(struct Curl_easy *data, CURLcode status,
     result = status;         /* use the already set error code */
   }
   else if(!data->set.connect_only && data->set.a.mail_rcpt &&
-          (data->state.upload || IS_MIME_POST(data))) {
+          (data->state.upload || IS_MIME_POST_REQ(data))) {
 
     smtp_state(data, smtpc, SMTP_POSTDATA);
 
@@ -1800,7 +1800,8 @@ static CURLcode smtp_perform(struct Curl_easy *data,
   smtp->eob = 2;
 
   /* Start the first command in the DO phase */
-  if((data->state.upload || IS_MIME_POST(data)) && data->set.a.mail_rcpt)
+  if((data->state.upload || IS_MIME_POST_REQ(data)) &&
+     data->set.a.mail_rcpt)
     /* MAIL transfer */
     result = smtp_perform_mail(data, smtpc);
   else

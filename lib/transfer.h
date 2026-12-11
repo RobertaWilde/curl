@@ -29,6 +29,11 @@ const char *Curl_checkheaders(const struct Curl_easy *data,
                               const char *thisheader,
                               const size_t thislen);
 
+/* TRUE if the custom header line contains an Authorization: or Cookie:
+   field, including fields after embedded CR/LF separators. Folded
+   continuation lines are not treated as new header fields. */
+bool Curl_header_line_has_sensitive(const char *line, size_t len);
+
 void Curl_init_CONNECT(struct Curl_easy *data);
 
 CURLcode Curl_pretransfer(struct Curl_easy *data);

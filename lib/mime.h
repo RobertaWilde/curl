@@ -166,6 +166,9 @@ CURLcode Curl_creader_set_mime(struct Curl_easy *data, curl_mimepart *part);
 CURLcode Curl_mime_frzn_headers(curl_mimepart *part,
                                 struct Curl_frzn_strs *headers);
 
+CURLcode Curl_mime_mail_headers(struct Curl_easy *data,
+                                curl_mimepart *part);
+
 #else /* if disabled */
 #define Curl_mime_initpart(x)
 #define Curl_mime_cleanpart(x)
@@ -175,6 +178,7 @@ CURLcode Curl_mime_frzn_headers(curl_mimepart *part,
 #define Curl_mime_read                           NULL
 #define Curl_creader_set_mime(x, y) ((void)(x), CURLE_NOT_BUILT_IN)
 #define Curl_mime_frzn_headers(x, y)             CURLE_NOT_BUILT_IN
+#define Curl_mime_mail_headers(x, y)             CURLE_NOT_BUILT_IN
 #endif
 
 #endif /* HEADER_CURL_MIME_H */

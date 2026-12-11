@@ -1119,8 +1119,19 @@ struct UserDefined {
 #ifndef CURL_DISABLE_MIME
 #define IS_MIME_POST(data)                                                 \
   ((data)->set.a.mimepostp && ((data)->set.a.mimepostp->kind != MIMEKIND_NONE))
+/* The current request is a MIME post: not only configured, but still the
+   method for this request. A direct mail upload with CURLOPT_UPLOAD set
+   after CURLOPT_MIMEPOST uses HTTPREQ_PUT and must keep using the MIME
+   message. A request that is no longer that direct upload must not reuse
+   a previously configured MIME part. */
+#define IS_MIME_POST_REQ(a)                                             \
+  (IS_MIME_POST(a) &&                                                   \
+   (((a)->state.httpreq == HTTPREQ_POST_MIME) ||                        \
+    (!(a)->state.this_is_a_follow &&                                    \
+     ((a)->state.httpreq == HTTPREQ_PUT))))
 #else
 #define IS_MIME_POST(a) FALSE
+#define IS_MIME_POST_REQ(a) FALSE
 #endif
 
 /* callback that gets called when the transfer `data` is done and

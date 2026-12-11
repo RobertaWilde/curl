@@ -42,6 +42,7 @@ struct Curl_easy;
 
 #include "rand.h"
 #include "slist.h"
+#include "vauth/vauth.h"
 #include "curlx/dynbuf.h"
 
 #define MAX_MIME_LEVELS 40 /* avoid deep nesting */
@@ -1500,6 +1501,40 @@ CURLcode Curl_mime_frzn_headers(curl_mimepart *part,
       return CURLE_OUT_OF_MEMORY;
   }
   return CURLE_OK;
+}
+
+CURLcode Curl_mime_mail_headers(struct Curl_easy *data,
+                                curl_mimepart *part)
+{
+  struct Curl_frzn_strs *filtered = NULL;
+  CURLcode result;
+  size_t i;
+
+  if(!part)
+    return CURLE_BAD_FUNCTION_ARGUMENT;
+
+  if(Curl_auth_allowed_to_host(data))
+    return Curl_mime_frzn_headers(part, data->set.a.headers);
+
+  for(i = 0; i < Curl_frzn_strs_count(data->set.a.headers); ++i) {
+    const struct Curl_str *hd =
+      Curl_frzn_strs_get(data->set.a.headers, i);
+    struct Curl_frzn_strs *next;
+
+    if(!hd || Curl_header_line_has_sensitive(hd->str, hd->len))
+      continue;
+
+    next = Curl_frzn_strs_add(filtered, hd->str);
+    if(!next) {
+      Curl_frzn_strs_safefree(&filtered);
+      return CURLE_OUT_OF_MEMORY;
+    }
+    filtered = next;
+  }
+
+  result = Curl_mime_frzn_headers(part, filtered);
+  Curl_frzn_strs_safefree(&filtered);
+  return result;
 }
 
 /* Set mime part content from callback. */

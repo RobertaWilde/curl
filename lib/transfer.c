@@ -98,6 +98,57 @@ const char *Curl_checkheaders(const struct Curl_easy *data,
 
   return NULL;
 }
+
+static bool header_field_is(const char *line, size_t len,
+                            const char *name, size_t namelen)
+{
+  size_t i = 0;
+
+  while((i < len) && ISBLANK(line[i]))
+    i++;
+  if((len - i) < namelen)
+    return FALSE;
+  if(!curl_strnequal(&line[i], name, namelen))
+    return FALSE;
+  i += namelen;
+  while((i < len) && ISBLANK(line[i]))
+    i++;
+  return (i < len) && Curl_headersep(line[i]);
+}
+
+bool Curl_header_line_has_sensitive(const char *line, size_t len)
+{
+  const char *p = line;
+  bool first = TRUE;
+
+  while(len) {
+    const char *end = p;
+    size_t linelen;
+    bool folded;
+
+    while(len && (*end != '\r') && (*end != '\n')) {
+      end++;
+      len--;
+    }
+    linelen = (size_t)(end - p);
+    folded = !first && linelen && ((*p == ' ') || (*p == '\t'));
+
+    /* A folded continuation belongs to the preceding header field, so it
+       cannot introduce a new Authorization: or Cookie: field. */
+    if(!folded &&
+       (header_field_is(p, linelen, STRCONST("Authorization")) ||
+        header_field_is(p, linelen, STRCONST("Cookie"))))
+      return TRUE;
+
+    while(len && ((*end == '\r') || (*end == '\n'))) {
+      end++;
+      len--;
+    }
+    p = end;
+    first = FALSE;
+  }
+  return FALSE;
+}
 #endif
 
 static int data_pending(struct Curl_easy *data, bool rcvd_eagain)

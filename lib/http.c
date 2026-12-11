@@ -1746,11 +1746,12 @@ static CURLcode http_custom_treat(void *user_data,
           curlx_str_casecompare2(name, STRCONST("Transfer-Encoding")))
     /* HTTP/2 does not support chunked requests */
     goto out;
-  else if((curlx_str_casecompare2(name, STRCONST("Authorization")) ||
-           curlx_str_casecompare2(name, STRCONST("Cookie"))) &&
+  else if(!Curl_auth_allowed_to_host(x->data) &&
           /* be careful of sending this potentially sensitive header to
              other hosts */
-          !Curl_auth_allowed_to_host(x->data))
+          (curlx_str_casecompare2(name, STRCONST("Authorization")) ||
+           curlx_str_casecompare2(name, STRCONST("Cookie")) ||
+           Curl_header_line_has_sensitive(orig_data, strlen(orig_data))))
     goto out;
 
   if(!curlx_strlen(value)) {
